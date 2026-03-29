@@ -1,0 +1,247 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  TEACHER
+  STUDENT
+}
+
+enum AttendanceStatus {
+  PRESENT
+  ABSENT
+  LATE
+  EXCUSED
+}
+
+enum FeeStatus {
+  PENDING
+  PAID
+  PARTIAL
+  WAIVED
+}
+
+model User {
+  id           String   @id @default(uuid())
+  email        String   @unique
+  passwordHash String   @map("password_hash")
+  role         Role
+  firstName    String   @map("first_name")
+  lastName     String   @map("last_name")
+  phone        String?
+  isActive     Boolean  @default(true) @map("is_active")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  studentProfile Student?
+  teacherProfile Teacher?
+  notifications  Notification[]
+  auditLogs      AuditLog[]
+
+  @@index([email])
+  @@index([role])
+  @@map("users")
+}
+
+model Student {
+  id             String    @id @default(uuid())
+  userId         String    @unique @map("user_id")
+  user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  studentNumber  String    @unique @map("student_number")
+  dateOfBirth    DateTime? @map("date_of_birth")
+  enrollmentDate DateTime  @default(now()) @map("enrollment_date")
+  classId        String?   @map("class_id")
+  class          Class?    @relation(fields: [classId], references: [id])
+
+  attendances Attendance[]
+  grades      Grade[]
+  enrollments Enrollment[]
+  fees        Fee[]
+
+  @@index([classId])
+  @@index([studentNumber])
+  @@map("students")
+}
+
+model Teacher {
+  id         String    @id @default(uuid())
+  userId     String    @unique @map("user_id")
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  employeeId String    @unique @map("employee_id")
+  hireDate   DateTime  @default(now()) @map("hire_date")
+  department String?
+
+  assignments ClassSubjectTeacher[]
+
+  @@map("teachers")
+}
+
+model Class {
+  id           String   @id @default(uuid())
+  name         String
+  gradeLevel   String   @map("grade_level")
+  academicYear String   @map("academic_year")
+  room         String?
+
+  students    Student[]
+  enrollments Enrollment[]
+  assignments ClassSubjectTeacher[]
+  attendances Attendance[]
+  exams       Exam[]
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@unique([name, academicYear])
+  @@index([academicYear])
+  @@map("classes")
+}
+
+model Subject {
+  id   String @id @default(uuid())
+  name String @unique
+  code String?
+
+  assignments ClassSubjectTeacher[]
+  exams       Exam[]
+  grades      Grade[]
+
+  @@map("subjects")
+}
+
+model ClassSubjectTeacher {
+  id        String  @id @default(uuid())
+  classId   String  @map("class_id")
+  class     Class   @relation(fields: [classId], references: [id], onDelete: Cascade)
+  subjectId String  @map("subject_id")
+  subject   Subject @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  teacherId String  @map("teacher_id")
+  teacher   Teacher @relation(fields: [teacherId], references: [id], onDelete: Cascade)
+
+  @@unique([classId, subjectId])
+  @@map("class_subject_teachers")
+}
+
+model Enrollment {
+  id        String  @id @default(uuid())
+  studentId String  @map("student_id")
+  student   Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  classId   String  @map("class_id")
+  class     Class   @relation(fields: [classId], references: [id], onDelete: Cascade)
+
+  @@unique([studentId, classId])
+  @@map("enrollments")
+}
+
+model Attendance {
+  id        String           @id @default(uuid())
+  studentId String           @map("student_id")
+  student   Student          @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  classId   String           @map("class_id")
+  class     Class            @relation(fields: [classId], references: [id], onDelete: Cascade)
+  date      DateTime         @db.Date
+  status    AttendanceStatus
+  note      String?
+
+  @@unique([studentId, classId, date])
+  @@index([classId, date])
+  @@map("attendances")
+}
+
+model Exam {
+  id        String   @id @default(uuid())
+  name      String
+  classId   String   @map("class_id")
+  class     Class    @relation(fields: [classId], references: [id], onDelete: Cascade)
+  subjectId String   @map("subject_id")
+  subject   Subject  @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  examDate  DateTime? @map("exam_date")
+
+  grades Grade[]
+
+  @@index([classId])
+  @@map("exams")
+}
+
+model Grade {
+  id        String   @id @default(uuid())
+  studentId String   @map("student_id")
+  student   Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  subjectId String   @map("subject_id")
+  subject   Subject  @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  examId    String?  @map("exam_id")
+  exam      Exam?    @relation(fields: [examId], references: [id], onDelete: SetNull)
+  title     String
+  score     Decimal  @db.Decimal(7, 2)
+  maxScore  Decimal  @default(100) @map("max_score") @db.Decimal(7, 2)
+  letter    String?
+  comments  String?
+  gradedAt  DateTime @default(now()) @map("graded_at")
+
+  @@index([studentId])
+  @@map("grades")
+}
+
+model Fee {
+  id          String    @id @default(uuid())
+  studentId   String    @map("student_id")
+  student     Student   @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  title       String
+  amount      Decimal   @db.Decimal(12, 2)
+  dueDate     DateTime  @map("due_date")
+  status      FeeStatus @default(PENDING)
+  paidAmount  Decimal   @default(0) @map("paid_amount") @db.Decimal(12, 2)
+  description String?
+
+  payments  FeePayment[]
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([studentId, status])
+  @@map("fees")
+}
+
+model FeePayment {
+  id     String   @id @default(uuid())
+  feeId  String   @map("fee_id")
+  fee    Fee      @relation(fields: [feeId], references: [id], onDelete: Cascade)
+  amount Decimal  @db.Decimal(12, 2)
+  paidAt DateTime @default(now()) @map("paid_at")
+  method String?
+
+  @@map("fee_payments")
+}
+
+model Notification {
+  id        String   @id @default(uuid())
+  userId    String   @map("user_id")
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title     String
+  body      String
+  read      Boolean  @default(false)
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([userId, read])
+  @@map("notifications")
+}
+
+model AuditLog {
+  id        String   @id @default(uuid())
+  userId    String?  @map("user_id")
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  action    String
+  entity    String
+  entityId  String?  @map("entity_id")
+  metadata  Json?
+  ip        String?
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([entity, entityId])
+  @@index([createdAt])
+  @@map("audit_logs")
+}
